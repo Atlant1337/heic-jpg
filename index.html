@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>HEIC → JPG Converter</title>
+
+<script src="https://cdn.jsdelivr.net/npm/heic2any/dist/heic2any.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+<style>
+body {
+    font-family: Arial;
+    background: #F7FFF7;
+    text-align: center;
+    padding: 30px;
+}
+
+#dropZone {
+margin-top: 50px;
+    border: 2px dashed #888;
+    border-radius: 10px;
+    padding: 80px;
+    background: #BCE3C0;
+    cursor: pointer;
+}
+
+#dropZone.hover {
+    border-color: #0f451e;
+    background: #7dad8a;
+}
+
+#controls {
+    margin-top: 15px;
+}
+
+button {
+    padding: 10px 35px;
+    margin: 10px;
+    cursor: pointer;
+    background: #BCE3C0;
+    transition-duration: 0.4s;
+}
+
+button:hover {
+   background-color: #4CAF50;
+   color: white;
+}
+
+#progressContainer {
+    width: 100%;
+    max-width: 400px;
+    margin: 20px auto;
+    background: #ddd;
+    border-radius: 20px;
+    overflow: hidden;
+    display: none;
+}
+
+#progressBar {
+    height: 20px;
+    width: 0%;
+    background: #28a745;
+    transition: width 0.2s;
+}
+
+#progressText {
+    margin-top: 5px;
+    font-size: 14px;
+}
+
+#preview {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.imageBox {
+    margin: 10px;
+    background: #BCE3C0;
+    padding: 10px;
+    border-radius: 8px;
+    width: 130px;
+    text-align: center;
+}
+
+.imageBox img {
+    max-width: 100%;
+    border-radius: 6px;
+}
+
+.imageBox button {
+    width: 85%;
+    margin-top: 5px;
+  display: flex;
+    flex-direction: column;
+    align-items: center; /* horizontal centering */
+    justify-content: flex-start;
+}
+</style>
+</head>
+
+<body>
+
+<h1 style="color:#1F8228">HEIC → JPG Converter</h1>
+
+<div id="dropZone">
+    Drag & Drop HEIC files here or click to select
+</div>
+
+<input type="file" id="fileInput" accept=".heic" multiple hidden>
+
+<div id="controls">
+    <button onclick="convertImages()">Convert</button>
+    <button onclick="downloadZip()">Download ZIP</button>
+</div>
+
+<div id="progressContainer">
+    <div id="progressBar"></div>
+</div>
+<div id="progressText"></div>
+
+<div id="preview"></div>
+
+<script>
+let selectedFiles = [];
+let convertedImages = [];
+
+const dropZone = document.getElementById("dropZone");
+const fileInput = document.getElementById("fileInput");
+const progressContainer = document.getElementById("progressContainer");
+const progressBar = document.getElementById("progressBar");
+const progressText = document.getElementById("progressText");
+const preview = document.getElementById("preview");
+
+// Drag & drop + click
+dropZone.onclick = () => fileInput.click();
+
+fileInput.onchange = e => handleFiles(e.target.files);
+
+dropZone.ondragover = e => {
+    e.preventDefault();
+    dropZone.classList.add("hover");
+};
+
+dropZone.ondragleave = () => dropZone.classList.remove("hover");
+
+dropZone.ondrop = e => {
+    e.preventDefault();
+    dropZone.classList.remove("hover");
+    handleFiles(e.dataTransfer.files);
+};
+
+// Handle files
+function handleFiles(files) {
+    selectedFiles = Array.from(files).filter(f => f.name.toLowerCase().endsWith(".heic"));
+    if (!selectedFiles.length) return alert("Only HEIC files allowed.");
+
+    preview.innerHTML = "";
+    convertedImages = [];
+
+    // Show placeholders
+    selectedFiles.forEach(file => {
+        const box = document.createElement("div");
+        box.className = "imageBox";
+
+        const img = document.createElement("img");
+        img.src = "https://via.placeholder.com/120x90?text=HEIC"; // generic placeholder
+
+        const label = document.createElement("div");
+        label.innerText = "Waiting…";
+
+        box.appendChild(img);
+        box.appendChild(label);
+        preview.appendChild(box);
+
+        file._uiBox = box;
+        file._label = label;
+        file._imgElement = img;
+    });
+}
+
+// Convert images
+async function convertImages() {
+    if (!selectedFiles.length) return alert("No files selected.");
+
+    progressContainer.style.display = "block";
+    progressBar.style.width = "0%";
+    convertedImages = [];
+
+    let completed = 0;
+    const total = selectedFiles.length;
+    const concurrency = 3;
+    const queue = [...selectedFiles];
+
+    async function worker() {
+        while (queue.length) {
+            const file = queue.shift();
+            file._label.innerText = "Converting…";
+
+            try {
+                const blob = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 });
+                const fileName = file.name.replace(/\.heic$/i, ".jpg");
+
+                convertedImages.push({ name: fileName, blob });
+                const url = URL.createObjectURL(blob);
+
+                // Replace placeholder with actual JPG
+                file._imgElement.src = url;
+
+                const btn = document.createElement("button");
+                btn.innerText = "Download";
+                btn.onclick = () => {
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = fileName;
+                    a.click();
+                };
+
+                file._label.innerText = "Done";
+                file._uiBox.appendChild(btn);
+
+            } catch (err) {
+                file._label.innerText = "Error";
+                console.error(err);
+            }
+
+            completed++;
+            const percent = Math.round((completed / total) * 100);
+            progressBar.style.width = percent + "%";
+            progressText.innerText = `Converted ${completed} / ${total}`;
+        }
+    }
+
+    await Promise.all(Array.from({ length: concurrency }, worker));
+}
+
+// Download ZIP
+async function downloadZip() {
+    if (!convertedImages.length) return alert("No converted images yet.");
+
+    const zip = new JSZip();
+    convertedImages.forEach(img => zip.file(img.name, img.blob));
+
+    const zipBlob = await zip.generateAsync({ type: "blob" }, metadata => {
+        progressBar.style.width = Math.round(metadata.percent) + "%";
+        progressText.innerText = `Creating ZIP: ${Math.round(metadata.percent)}%`;
+    });
+
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(zipBlob);
+    a.download = "converted_images.zip";
+    a.click();
+
+    progressBar.style.width = "100%";
+    progressText.innerText = "ZIP Ready ✅";
+}
+</script>
+
+</body>
+</html>
